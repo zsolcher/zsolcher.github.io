@@ -43,4 +43,5 @@ jobs:
         if: github.event_name == 'pull_request' && steps.preview.outputs.url != ''
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh pr comment ${{ github.event.number }} --edit-last --create-if-none --body "Preview: ${{ steps.preview.outputs.url }} (expires in 7 days)"
+        run: |
+          gh pr comment ${{ github.event.number }} --edit-last --create-if-none --body "Preview: ${{ steps.preview.outputs.url }} (expires in 7 days)"
