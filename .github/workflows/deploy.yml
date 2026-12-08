@@ -1,0 +1,46 @@
+# Builds the Jekyll site and deploys it to Firebase Hosting (project site-prod-zs).
+# Push to main: live channel. Pull request: a preview channel pr-<n>, URL posted on the PR.
+# Keyless: GitHub's OIDC token is swapped for the deployer service account (no stored key).
+name: deploy
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+  id-token: write
+  pull-requests: write
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+          bundler-cache: true
+      - run: bundle exec jekyll build
+        env:
+          JEKYLL_ENV: production
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+      - name: Deploy live
+        if: github.event_name == 'push'
+        run: npx --yes firebase-tools@14 deploy --only hosting --project ${{ vars.GCP_PROJECT_ID }} --non-interactive
+      - name: Deploy preview
+        if: github.event_name == 'pull_request'
+        id: preview
+        run: |
+          npx --yes firebase-tools@14 hosting:channel:deploy pr-${{ github.event.number }} --expires 7d --project ${{ vars.GCP_PROJECT_ID }} --json > preview.json
+          echo "url=$(node -e 'const j=require("./preview.json");const r=j.result||{};console.log(Object.values(r)[0]?.url||"")')" >> "$GITHUB_OUTPUT"
+      - name: Post preview link
+        if: github.event_name == 'pull_request' && steps.preview.outputs.url != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh pr comment ${{ github.event.number }} --edit-last --create-if-none --body "Preview: ${{ steps.preview.outputs.url }} (expires in 7 days)"
